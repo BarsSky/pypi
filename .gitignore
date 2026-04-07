@@ -1,0 +1,9 @@
+new-files*
+*.log
+packages/web/
+generation
+status
+todo*
+pypi_patch*
+*.whl
+*tar.gz

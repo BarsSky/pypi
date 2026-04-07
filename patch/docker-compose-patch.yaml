@@ -1,0 +1,15 @@
+services:
+  python_req:
+    build: .  # Собираем образ из текущего Dockerfile
+    container_name: pip_patch
+    environment:
+      - PYTHONUNBUFFERED=1  # <- Заставляет Python писать в лог сразу
+      - HOURS_WINDOW=3
+      - OUTPUT_NAME=pypi_patch
+      - USE_LOG_PARSER=true
+      - USE_INDEX_FILES=false
+    volumes:
+      - ./:/app  # Монтируем код в /app, а не в корень /
+      - ../:/opt/
+    working_dir: /app
+    command: python main.py
