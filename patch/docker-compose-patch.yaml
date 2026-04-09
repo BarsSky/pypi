@@ -8,6 +8,7 @@ services:
       - OUTPUT_NAME=pypi_patch
       - USE_LOG_PARSER=true
       - USE_INDEX_FILES=false
+      - DEBUG_MODE=true
     volumes:
       - ./:/app  # Монтируем код в /app, а не в корень /
       - ../:/opt/

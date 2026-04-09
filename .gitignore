@@ -1,5 +1,6 @@
 new-files*
 *.log
+banderlogfile.log*
 packages/web/
 generation
 status
@@ -7,3 +8,4 @@ todo*
 pypi_patch*
 *.whl
 *tar.gz
+__pycache__/
