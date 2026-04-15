@@ -15,11 +15,20 @@ import sys
 import json
 import tarfile
 import re
+import hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
 from collections import defaultdict
 from urllib.parse import urlparse
 from typing import List, Dict, Set, Optional, Any
+try:
+    from patch.state_manager import StateManager
+except ImportError:
+    import sys
+    from pathlib import Path
+    # Добавляем текущую директорию в путь, чтобы импорт работал при запуске из корня
+    sys.path.append(str(Path(__file__).parent.parent))
+    from patch.state_manager import StateManager
 
 # Попытка импортировать tqdm для красивого прогресс-бара
 try:
@@ -35,6 +44,7 @@ HOURS_WINDOW = int(os.environ.get('HOURS_WINDOW', 24))
 MIRROR_PATH = Path(os.environ.get('MIRROR_PATH', '/opt/packages'))
 LOG_PATH = Path(os.environ.get('LOG_PATH', '/opt/logs/banderlogfile.log'))
 OUTPUT_DIR = Path(os.environ.get('OUTPUT_DIR', '/opt/patches'))
+STATE_FILE = Path(os.environ.get('STATE_FILE', '/opt/patches/state.json'))
 DEBUG_MODE = os.environ.get('DEBUG_MODE', 'true').lower() == 'true'
 USE_LOG_PARSER = os.environ.get('USE_LOG_PARSER', 'true').lower() == 'true'
 USE_INDEX_FILES = os.environ.get('USE_INDEX_FILES', 'true').lower() == 'true'
@@ -71,12 +81,12 @@ class ProgressBar:
         print()  # Новая строка после завершения
 
 
-def parse_bandersnatch_log(log_path: Path, hours: Optional[int] = None, last_session_only: bool = True) -> List[Dict[str, Any]]:
+def parse_bandersnatch_log(log_path: Path, state_manager: StateManager, hours: Optional[int] = None, last_session_only: bool = True) -> List[Dict[str, Any]]:
     """
     Парсит лог Bandersnatch и извлекает все скачанные пакеты с ПРЯМЫМИ ПУТЯМИ.
 
     ОПТИМИЗАЦИЯ: Извлекает пути к файлам напрямую из лога, избегая os.walk().
-    Формат лога:
+    Фор��ат лога:
       - Downloading: https://files.pythonhosted.org/packages/.../filename.ext
       - Storing index page(s): <pkg> - in /path/to/simple/<pkg>
 
@@ -88,6 +98,7 @@ def parse_bandersnatch_log(log_path: Path, hours: Optional[int] = None, last_ses
 
     Args:
         log_path: Путь к лог-файлу
+        state_manager: Менеджер состояния для отслеживания обработанных строк лога
         hours: Временное окно в часах (None = без ограничений)
         last_session_only: Фильтровать только последнюю сессию (по умолчанию True)
 
@@ -135,7 +146,10 @@ def parse_bandersnatch_log(log_path: Path, hours: Optional[int] = None, last_ses
     try:
         with open(log_path, 'r', encoding='utf-8', errors='ignore') as f:
             lines = f.readlines()
-
+            
+            # Оптимизация: начинаем с последней обработанной строки из состояния
+            processed_lines = state_manager.state.get('processed_log_lines', 0)
+            
             if SHOW_PROGRESS:
                 desc = "📄 Чтение лога" if not last_session_only else f"📄 Чтение сессии (строки {session_start_line}-{len(lines)})"
                 iterator = tqdm(enumerate(lines, 1), total=len(lines), desc=desc) if HAS_TQDM else enumerate(lines, 1)
@@ -145,6 +159,10 @@ def parse_bandersnatch_log(log_path: Path, hours: Optional[int] = None, last_ses
             for line_num, line in iterator:
                 # Пропускаем строки до начала последней сессии
                 if last_session_only and session_start_line > 0 and line_num < session_start_line:
+                    continue
+                
+                # Пропускаем уже обработанные строки (если не ищем только последнюю сессию)
+                if not last_session_only and line_num <= processed_lines:
                     continue
 
                 # Фильтрация по времени
@@ -236,20 +254,23 @@ def parse_bandersnatch_log(log_path: Path, hours: Optional[int] = None, last_ses
         parse_bandersnatch_log.found_indexes = index_paths_from_log  # type: ignore
         parse_bandersnatch_log.session_start = session_start_line  # type: ignore
 
+    # Сохраняем количество обработанных строк в состоянии
+    if lines:
+        state_manager.state['processed_log_lines'] = len(lines)
+
     # Сохраняем пакеты с их относительными путями
     parse_bandersnatch_log.found_packages = packages_from_log  # type: ignore
 
     return packages_from_log
 
 
-def scan_index_files(mirror_path: Path, hours: Optional[int] = None) -> List[Dict[str, Any]]:
+def scan_index_files(mirror_path: Path, state_manager: StateManager, hours: Optional[int] = None) -> List[Dict[str, Any]]:
     """
     Сканирует индексные файлы Simple API для обнаружения пакетов.
-    Формат: /web/simple/<package_name>/index.html, index.v1_json, etc. [1]
-
-    ОПТИМИЗАЦИЯ: Использует кэшированные пути из лога если доступны.
+    Использует StateManager для инкрементального обнаружения изменений.
     """
     packages_from_index: List[Dict[str, Any]] = []
+    # Окно времени остается как дополнительный фильтр, если указано
     cutoff_time = datetime.now() - timedelta(hours=hours) if hours else None
 
     simple_path = mirror_path / 'web' / 'simple'
@@ -263,31 +284,23 @@ def scan_index_files(mirror_path: Path, hours: Optional[int] = None) -> List[Dic
     # Проверяем, есть ли кэшированные индексы из лога
     cached_indexes = getattr(parse_bandersnatch_log, 'found_indexes', None)
 
-    if cached_indexes and USE_LOG_PARSER:
-        # Используем прямые пути из лога - O(1) вместо O(n) os.walk()
-        print(f"🚀 Используем {len(cached_indexes)} путей из кэша лога")
+    index_patterns = ['index.html', 'index.v1_html', 'index.v1_json']
+    found_packages: Set[str] = set()
 
-        index_patterns = ['index.html', 'index.v1_html', 'index.v1_json']
-        found_packages: Set[str] = set()
+    if cached_indexes and USE_LOG_PARSER:
+        print(f"🚀 Используем {len(cached_indexes)} путей из кэша лога")
 
         for idx_info in cached_indexes:
             pkg_name = idx_info['name']
-
             if pkg_name in found_packages:
                 continue
 
-            # Структура bandersnatch в зеркале:
-            # mirror_path = /opt/packages
-            # Индексы: /opt/packages/web/simple/pkg
-            # relative_path = "web/simple/pkg"
             relative_path_str = idx_info.get('relative_path', None)
             if relative_path_str:
                 index_dir = mirror_path / relative_path_str
             else:
-                # Резерв: пробуем использовать абсолютный путь с заменой префикса
                 index_dir_abs = idx_info.get('index_dir_abs', '')
                 if index_dir_abs:
-                    # Заменяем /srv/pypi/packages на mirror_path/web
                     if index_dir_abs.startswith('/srv/pypi/packages/'):
                         relative = index_dir_abs[len('/srv/pypi/packages/'):]
                         index_dir = mirror_path / relative
@@ -297,16 +310,18 @@ def scan_index_files(mirror_path: Path, hours: Optional[int] = None) -> List[Dic
                     index_dir = None
 
             if index_dir is None or not index_dir.exists():
-                if DEBUG_MODE:
-                    print(f"  ⚠️ Директория не найдена: {index_dir}")
                 continue
 
-            # Ищем файлы индексов в директории
             for pattern in index_patterns:
                 index_file = index_dir / pattern
                 if index_file.exists():
                     try:
-                        mtime = datetime.fromtimestamp(index_file.stat().st_mtime)
+                        mtime_ts = index_file.stat().st_mtime
+                        mtime = datetime.fromtimestamp(mtime_ts)
+
+                        # Проверка через StateManager (инкрементально)
+                        if not state_manager.is_index_updated(pkg_name, mtime_ts):
+                            continue
 
                         if cutoff_time and mtime < cutoff_time:
                             continue
@@ -318,21 +333,17 @@ def scan_index_files(mirror_path: Path, hours: Optional[int] = None) -> List[Dic
                             'mtime': mtime,
                             'source': 'log_index'
                         })
-                        break  # Нашли один индекс - достаточно
+                        state_manager.update_mtime(pkg_name, mtime_ts)
+                        break
                     except (OSError, ValueError) as e:
                         if DEBUG_MODE:
                             print(f"  ⚠️ Ошибка чтения {index_file}: {e}")
     else:
-        # Резервный метод: os.walk() для старых логов
-        index_patterns = ['index.html', 'index.v1_html', 'index.v1_json']
-        found_packages: Set[str] = set()
-
+        # Резервный метод: os.walk()
         total_files = sum(len(files) for _, _, files in os.walk(simple_path))
-
-        if SHOW_PROGRESS:
-            progress = tqdm(total=total_files, desc="📂 Сканирование") if HAS_TQDM else ProgressBar(total_files, "📂 Сканирование")
-        else:
-            progress = None
+        progress = tqdm(total=total_files, desc="📂 Сканирование") if (SHOW_PROGRESS and HAS_TQDM) else None
+        if not progress and SHOW_PROGRESS:
+            progress = ProgressBar(total_files, "📂 Сканирование")
 
         try:
             for root, dirs, files in os.walk(simple_path):
@@ -340,14 +351,20 @@ def scan_index_files(mirror_path: Path, hours: Optional[int] = None) -> List[Dic
                     if file in index_patterns:
                         file_path = Path(root) / file
                         try:
-                            mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
+                            mtime_ts = file_path.stat().st_mtime
+                            mtime = datetime.fromtimestamp(mtime_ts)
+                            package_name = file_path.parent.name
+
+                            if not package_name or package_name == 'simple':
+                                continue
+
+                            if not state_manager.is_index_updated(package_name, mtime_ts):
+                                continue
 
                             if cutoff_time and mtime < cutoff_time:
                                 continue
 
-                            package_name = file_path.parent.name
-
-                            if package_name and package_name != 'simple' and package_name not in found_packages:
+                            if package_name not in found_packages:
                                 found_packages.add(package_name)
                                 packages_from_index.append({
                                     'name': package_name,
@@ -355,10 +372,10 @@ def scan_index_files(mirror_path: Path, hours: Optional[int] = None) -> List[Dic
                                     'mtime': mtime,
                                     'source': 'index_file'
                                 })
+                                state_manager.update_mtime(package_name, mtime_ts)
                         except (OSError, ValueError) as e:
                             if DEBUG_MODE:
                                 print(f"  ⚠️ Ошибка чтения {file_path}: {e}")
-
                     if progress:
                         progress.update(1)
         finally:
@@ -636,6 +653,7 @@ def create_archive_with_manifest(
         'source': source,
         'total_packages': len(files),
         'total_indexes': len(simple_indexes) if simple_indexes else 0,
+        'is_incremental': True,
         'packages': []
     }
 
@@ -664,6 +682,21 @@ def create_archive_with_manifest(
                     file_path = Path(file_path)
 
                 if not file_path.exists():
+                    if DEBUG_MODE:
+                        print(f"  ⚠️ Файл не найден: {file_path}")
+                    if progress:
+                        progress.update(1)
+                    continue
+
+                # Верификация файла (проверка на нулевой размер)
+                try:
+                    if file_path.stat().st_size == 0:
+                        print(f"  ⚠️ Пропуск пустого файла: {file_path}")
+                        if progress:
+                            progress.update(1)
+                        continue
+                except OSError as e:
+                    print(f"  ⚠️ Ошибка доступа к файлу {file_path}: {e}")
                     if progress:
                         progress.update(1)
                     continue
@@ -676,11 +709,20 @@ def create_archive_with_manifest(
                     total_size += file_size
                     archived_count += 1
 
+                    # Вычисляем хэш файла для верификации на стороне получателя
+                    sha256_hash = ""
+                    try:
+                        with open(file_path, "rb") as f:
+                            sha256_hash = hashlib.sha256(f.read()).hexdigest()
+                    except OSError:
+                        pass
+
                     manifest_data['packages'].append({
                         'name': pkg_info['name'],
                         'filename': pkg_info['filename'],
                         'file': str(arcname),
                         'size': file_size,
+                        'sha256': sha256_hash,
                         'extension': pkg_info.get('extension', 'unknown'),
                         'url': pkg_info.get('url', ''),
                         'source': pkg_info.get('source', 'unknown'),
@@ -705,6 +747,21 @@ def create_archive_with_manifest(
                         file_path = Path(file_path)
 
                     if not file_path.exists():
+                        if DEBUG_MODE:
+                            print(f"  ⚠️ Индекс не найден: {file_path}")
+                        if progress:
+                            progress.update(1)
+                        continue
+
+                    # Верификация индекса
+                    try:
+                        if file_path.stat().st_size == 0:
+                            print(f"  ⚠️ Пропуск пустого индекса: {file_path}")
+                            if progress:
+                                progress.update(1)
+                            continue
+                    except OSError as e:
+                        print(f"  ⚠️ Ошибка доступа к индексу {file_path}: {e}")
                         if progress:
                             progress.update(1)
                         continue
@@ -717,11 +774,20 @@ def create_archive_with_manifest(
                         total_size += file_size
                         archived_count += 1
 
+                        # Вычисляем хэш индекса
+                        sha256_hash = ""
+                        try:
+                            with open(file_path, "rb") as f:
+                                sha256_hash = hashlib.sha256(f.read()).hexdigest()
+                        except OSError:
+                            pass
+    
                         manifest_data['packages'].append({
                             'name': idx_info['name'],
                             'filename': idx_info['filename'],
                             'file': str(arcname),
                             'size': file_size,
+                            'sha256': sha256_hash,
                             'extension': 'html' if 'html' in idx_info['filename'] else 'json',
                             'source': idx_info.get('source', 'simple_api'),
                             'type': 'simple_api_index'
@@ -847,17 +913,21 @@ def main() -> None:
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+    # Инициализация StateManager
+    state_manager = StateManager(STATE_FILE)
+    print(f"💾 Состояние загружено из: {STATE_FILE}")
+
     # 1. Парсинг лога (приоритет) - теперь извлекает прямые пути
     log_packages: List[Dict[str, Any]] = []
     if USE_LOG_PARSER and LOG_PATH.exists():
-        log_packages = parse_bandersnatch_log(LOG_PATH, HOURS_WINDOW, LAST_SESSION_ONLY)
+        log_packages = parse_bandersnatch_log(LOG_PATH, state_manager, HOURS_WINDOW, LAST_SESSION_ONLY)
         # Сохраняем для последующего использования
         parse_bandersnatch_log.found_packages = log_packages  # type: ignore
 
-    # 2. Сканирование индексных файлов (использует кэш из лога)
+    # 2. Сканирование индексных файлов (использует кэш из лога и StateManager)
     index_packages: List[Dict[str, Any]] = []
     if USE_INDEX_FILES:
-        index_packages = scan_index_files(MIRROR_PATH, HOURS_WINDOW)
+        index_packages = scan_index_files(MIRROR_PATH, state_manager, HOURS_WINDOW)
 
     # 3. Резервный метод: поиск по mtime
     mirror_packages: List[Dict[str, Any]] = []
@@ -906,10 +976,29 @@ def main() -> None:
     create_archive_with_manifest(packages_to_archive, output_path, MIRROR_PATH, source, simple_indexes)
 
     # 9. Итоговая сводка
+    # Сохранение состояния после успешного завершения
+    state_manager.save()
+    print(f"💾 Состояние сохранено в {STATE_FILE}")
+
     print_summary(log_packages, index_packages, mirror_packages, output_path, simple_indexes)
 
     print("\n✅ Готово к переносу на оффлайн-машину!")
     print("💡 Для установки: pip install --no-index --find-links=<путь_к_распакованному> -r requirements.txt")
+
+    # Интеграция проверки целостности
+    try:
+        import subprocess
+        print("\n🔍 Запуск проверки целостности индексов...")
+        # Запускаем скрипт валидации. Используем sys.executable для гарантии использования того же интерпретатора
+        result = subprocess.run([sys.executable, 'patch/integrity_check.py'], capture_output=True, text=True)
+        if result.returncode == 0:
+            print("✅ Проверка целостности пройдена успешно.")
+        else:
+            print("⚠️ Внимание: Обнаружены несоответствия в индексах!")
+            print(result.stdout)
+            print(result.stderr)
+    except Exception as e:
+        print(f"⚠️ Не удалось запустить проверку целостности: {e}")
 
 
 if __name__ == "__main__":

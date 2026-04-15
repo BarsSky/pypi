@@ -1,161 +1,597 @@
-# PyPI Offline Patch Creator
+# PyPI Mirror Manager с веб-интерфейсом
 
-[English](#pypi-offline-patch-creator) | [Русский](#pypi-offline-patch-creator-русский)
-
-<a name="pypi-offline-patch-creator"></a>
-## PyPI Offline Patch Creator
-
-This project provides a specialized toolset for managing a local PyPI mirror (using `bandersnatch`) and generating incremental "patches" of Python packages. These patches are designed to be transferred to air-gapped (offline) environments to keep them synchronized with the latest package updates.
-
-## 🚀 Functionality
-
-The core of the system is the `patch/main.py` script, which automates the identification and collection of recently updated Python packages from a local mirror.
-
-### Package Discovery Mechanisms
-The tool employs three tiered strategies to identify new or updated packages within a specified time window (`HOURS_WINDOW`):
-
-1.  **Bandersnatch Log Parsing (Primary):** Scans the mirror's log files for `Downloading:` entries to identify exactly which files were fetched.
-2.  **Simple API Index Scanning:** Analyzes `index.html` and JSON index files in the `/web/simple` directory to detect modified package indices.
-3.  **Filesystem MTime Scan (Fallback):** Performs a recursive search of the mirror directory for files (`.whl`, `.tar.gz`, `.zip`) modified within the time window.
-
-### Patch Generation Process
-Once packages are identified, the tool generates a deployment bundle consisting of:
-- **Compressed Archive (`.tar.gz`):** A collection of the identified package files, preserving their relative paths from the mirror.
-- **JSON Manifest:** A detailed metadata file containing timestamps, source of discovery, and a list of all included packages.
-- **Requirements File (`_requirements.txt`):** A flat list of package names for easy installation via `pip`.
-- **Details CSV (`_details.csv`):** A tabular report of filenames, sizes, and sources for auditing.
-
-## 🔄 Execution Workflow
-
-For a successful deployment and update cycle, follow this sequential workflow:
-
-### 1. Configuration
-Generate and verify the initial configuration file for the mirror:
-- File: `bandersnatch/bandersnatch.conf`
-
-### 2. Deployment
-Start the mirroring services using Docker Compose:
-```bash
-docker compose -f compose.yaml up -d
-```
-
-### 3. Regeneration Logic (If applicable)
-If you need to perform a clean re-generation of the mirror or state:
-- **Cleanup:** Remove all `generation` and `todo` files within the `packages/` directory to prevent stale data.
-- **Rebuild:** Force a rebuild of the containers to ensure a clean environment:
-  ```bash
-  docker compose -f compose.yaml up -d --build --force-recreate
-  ```
-
-### 4. Patch Generation
-Generate the incremental update bundle using the patch utility:
-```bash
-cd patch
-docker compose -f docker-compose-patch.yaml up
-```
-*Note: By default, this process ingests and processes logs from the bandersnatch service located in the `@/logs` directory.*
-
-## 🛠 Technical Architecture
-
-### Project Structure
-- `bandersnatch/`: Configuration and requirements for the PyPI mirror.
-- `patch/`: The patch generation engine, including the Python logic and Docker environment.
-- `packages/`: Storage for the mirrored PyPI repository.
-- `logs/`: Bandersnatch operational logs used for discovery.
-- `patches/`: Output directory for generated patch archives and manifests.
-
-### Configuration
-The system is configured via environment variables:
-- `HOURS_WINDOW`: Time window for detecting updates (default: 24h).
-- `MIRROR_PATH`: Path to the local PyPI mirror.
-- `LOG_PATH`: Path to the bandersnatch log file.
-- `OUTPUT_DIR`: Destination for generated patches.
-- `USE_LOG_PARSER` / `USE_INDEX_FILES`: Toggles for discovery methods.
-
-## 📦 Usage
-
-The patch creator is containerized for consistent execution. It can be deployed using the provided `compose.yaml` or the specific `patch/Dockerfile`.
-
-1. **Initialize Mirror:** Configure and run `bandersnatch` to synchronize with PyPI.
-2. **Generate Patch:** Run the `patch/main.py` script (via Docker) to collect updates.
-3. **Deploy:** Transfer the resulting `.tar.gz` and manifest to the offline machine.
+[English](#pypi-mirror-manager-with-web-ui) | [Русский](#pypi-mirror-manager-с-веб-интерфейсом-русский)
 
 ---
 
-<a name="pypi-offline-patch-creator-русский"></a>
-# PyPI Offline Patch Creator (Русский)
+<a name="pypi-mirror-manager-with-web-ui"></a>
+## PyPI Mirror Manager with Web UI
 
-Этот проект предоставляет специализированный набор инструментов для управления локальным зеркалом PyPI (с использованием `bandersnatch`) и создания инкрементальных «патчей» Python-пакетов. Эти патчи предназначены для переноса в изолированные (оффлайн) среды для синхронизации с последними обновлениями пакетов.
+This project provides a comprehensive solution for managing a local PyPI mirror using `bandersnatch` with a modern web interface. The system includes tools for generating incremental "patches" of Python packages designed for air-gapped (offline) environments.
 
-## 🚀 Функциональность
+## 🚀 Key Features
 
-Ядром системы является скрипт `patch/main.py`, который автоматизирует поиск и сбор недавно обновленных Python-пакетов из локального зеркала.
+### Web Interface (NEW!)
+- **React 18 + TypeScript** SPA with Material-UI
+- **Real-time sync status** monitoring
+- **Configuration management** for bandersnatch
+- **Package browsing** with search and filtering
+- **Patch creation** with dependency resolution
+- **User authentication** with JWT tokens
+- **Role-based access** (admin, user, readonly)
 
-### Механизмы обнаружения пакетов
-Инструмент использует три уровня стратегий для поиска новых или обновленных пакетов в заданном временном окне (`HOURS_WINDOW`):
+### Patch Generation
+The existing `patch/main.py` script automates identification and collection of recently updated Python packages:
 
-1.  **Парсинг логов Bandersnatch (Основной):** Сканирует лог-файлы зеркала на наличие записей `Downloading:`, чтобы точно определить, какие файлы были загружены.
-2.  **Сканирование индексов Simple API:** Анализирует файлы `index.html` и JSON-индексы в директории `/web/simple` для обнаружения измененных индексов пакетов.
-3.  **Сканирование MTime файловой системы (Резервный):** Выполняет рекурсивный поиск в директории зеркала файлов (`.whl`, `.tar.gz`, `.zip`), измененных в течение заданного времени.
+#### Package Discovery Mechanisms
+1. **Bandersnatch Log Parsing (Primary):** Scans log files for `Downloading:` entries
+2. **Simple API Index Scanning:** Analyzes `index.html` and JSON index files
+3. **Filesystem MTime Scan (Fallback):** Recursive search for modified files
 
-### Процесс генерации патча
-После идентификации пакетов инструмент создает пакет для развертывания, состоящий из:
-- **Сжатого архива (`.tar.gz`):** Коллекция найденных файлов пакетов с сохранением их относительных путей из зеркала.
-- **JSON-манифеста:** Подробный файл метаданных, содержащий временные метки, источник обнаружения и список всех включенных пакетов.
-- **Файла зависимостей (`_requirements.txt`):** Плоский список имен пакетов для простой установки через `pip`.
-- **CSV-файла с деталями (`_details.csv`):** Табличный отчет с именами файлов, их размерами и источниками для аудита.
+#### Patch Output
+- Compressed Archive (`.tar.gz`)
+- JSON Manifest with metadata
+- Requirements File (`_requirements.txt`)
+- Details CSV (`_details.csv`)
 
-## 🔄 Порядок выполнения (Workflow)
+## 🏗️ Architecture
 
-Для успешного развертывания и цикла обновления следуйте этому последовательному процессу:
-
-### 1. Конфигурация
-Создайте и проверьте начальный конфигурационный файл зеркала:
-- Файл: `bandersnatch/bandersnatch.conf`
-
-### 2. Развертывание
-Запустите сервисы зеркалирования с помощью Docker Compose:
-```bash
-docker compose -f compose.yaml up -d
+```
+┌─────────────────────────┐
+│      Frontend           │  Nginx встроен в Docker-образ
+│   (React + Nginx)       │  Порты: 80, 443
+│      :80, :443          │
+└───────────┬─────────────┘
+            │
+            ▼
+┌─────────────────────────┐
+│       Backend           │
+│      (FastAPI)          │  Порт: 8000 (внутренний)
+│      :8000              │
+└───────────┬─────────────┘
+            │
+    ┌───────┼───────────────────────────────┐
+    │       │                               │
+    ▼       ▼                               ▼
+┌─────────┐ ┌─────────┐             ┌──────────────┐
+│PostgreSQL│ │  Redis  │             │   Celery     │
+│  :5432   │ │  :6379  │             │Worker :8000  │
+└─────────┘ └─────────┘             └──────────────┘
 ```
 
-### 3. Логика перегенерации (если применимо)
-Если необходимо выполнить чистую перегенерацию зеркала или состояния:
-- **Очистка:** Удалите все файлы `generation` и `todo` в директории `packages/`, чтобы избежать использования устаревших данных.
-- **Пересборка:** Принудительно пересоберите контейнеры для обеспечения чистого состояния:
-  ```bash
-  docker compose -f compose.yaml up -d --build --force-recreate
-  ```
+**Сервисы Docker Compose (6 контейнеров):**
+- `frontend` - React SPA + Nginx (reverse proxy)
+- `backend` - FastAPI REST API
+- `postgres` - PostgreSQL 15 (основная БД)
+- `redis` - Redis 7 (кэш + брокер для Celery)
+- `celery_worker` - Celery worker (фоновые задачи)
+- `celery_beat` - Celery beat (планировщик задач)
 
-### 4. Генерация патча
-Создайте пакет инкрементального обновления с помощью утилиты патчей:
+## 📋 Technology Stack
+
+| Component | Technology |
+|-----------|------------|
+| Frontend | React 18 + TypeScript + MUI v5 |
+| State Management | Redux Toolkit + RTK Query |
+| Backend | FastAPI + Python 3.11 |
+| Database | PostgreSQL 15 |
+| Cache | Redis 7 |
+| Task Queue | Celery 5 |
+| Web Server | Nginx (встроен в frontend) |
+| Container | Docker + Docker Compose |
+
+## 📦 Quick Start
+
+### 1. Setup Environment
+
 ```bash
+# Copy environment file
+cp backend/.env.example backend/.env
+
+# Edit SECRET_KEY in backend/.env
+# Generate with: openssl rand -hex 32
+```
+
+### 2. Start All Services
+
+```bash
+# Start web service with all components
+docker compose -f docker-compose.web.yaml up -d
+
+# Check status
+docker compose -f docker-compose.web.yaml ps
+```
+
+**Expected output:**
+```
+NAME                        STATUS
+bandersnatch-frontend       Up (healthy)
+bandersnatch-backend        Up (healthy)
+bandersnatch-postgres       Up (healthy)
+bandersnatch-redis          Up (healthy)
+bandersnatch-celery-worker  Up
+bandersnatch-celery-beat    Up
+```
+
+### 3. Access Web Interface
+
+- **URL:** http://localhost
+- **Login:** `admin`
+- **Password:** `admin123`
+
+**Important:** Change the default password after first login!
+
+### 4. Legacy Patch Generator
+
+```bash
+# Start mirror service only
+docker compose -f compose.yaml up -d
+
+# Generate patch
 cd patch
 docker compose -f docker-compose-patch.yaml up
 ```
-*Примечание: По умолчанию этот процесс поглощает и обрабатывает логи сервиса bandersnatch, расположенные в директории `@/logs`.*
 
-## 🛠 Техническая архитектура
+## 📁 Project Structure
 
-### Структура проекта
-- `bandersnatch/`: Конфигурация и зависимости для зеркала PyPI.
-- `patch/`: Движок генерации патчей, включая Python-логику и Docker-окружение.
-- `packages/`: Хранилище для зеркалированного репозитория PyPI.
-- `logs/`: Операционные логи Bandersnatch, используемые для обнаружения.
-- `patches/`: Выходная директория для созданных архивов патчей и манифестов.
+```
+.
+├── backend/                    # FastAPI backend
+│   ├── app/
+│   │   ├── main.py            # Entry point
+│   │   ├── config.py          # Configuration
+│   │   ├── database.py        # Database connection
+│   │   ├── models/            # SQLAlchemy models (8 tables)
+│   │   ├── schemas/           # Pydantic schemas
+│   │   ├── routers/           # API endpoints (6 routers)
+│   │   ├── services/          # Business logic
+│   │   ├── tasks/             # Celery tasks
+│   │   ├── middleware/        # Middleware (auth, logging)
+│   │   └── utils/             # Utilities
+│   ├── alembic/               # Database migrations
+│   ├── requirements.txt
+│   ├── .env                   # Environment variables
+│   └── Dockerfile
+├── frontend/                   # React frontend + Nginx
+│   ├── src/
+│   │   ├── App.tsx
+│   │   ├── main.tsx
+│   │   ├── api/               # API client (axios)
+│   │   ├── components/        # React components
+│   │   │   └── common/
+│   │   │       └── Layout.tsx
+│   │   ├── pages/             # Pages (6 pages)
+│   │   │   ├── Login.tsx
+│   │   │   ├── Dashboard.tsx
+│   │   │   ├── Config.tsx
+│   │   │   ├── Sync.tsx
+│   │   │   ├── Packages.tsx
+│   │   │   └── Patches.tsx
+│   │   └── store/             # Redux store
+│   │       ├── authSlice.ts
+│   │       ├── configSlice.ts
+│   │       └── syncSlice.ts
+│   ├── package.json
+│   ├── nginx.conf             # Nginx config for SPA
+│   └── Dockerfile
+├── patch/                      # Legacy patch generator
+│   ├── main.py                # Main patch generator
+│   ├── reindex.py             # Full reindexer
+│   ├── integrity_check.py     # Integrity validation
+│   └── state_manager.py       # State persistence
+├── bandersnatch/              # Bandersnatch configuration
+│   ├── bandersnatch.conf      # Main config
+│   └── bandersnatch_dev.conf  # Development config
+├── packages/                  # Mirror storage
+├── patches/                   # Generated patches
+├── logs/                      # Log files
+├── compose.yaml               # Legacy compose (mirror only)
+├── docker-compose.web.yaml    # Full web service compose
+├── WEB_SERVICE_README.md      # Web service documentation
+├── IMPLEMENTATION_STATUS.md   # Implementation status
+└── plans/
+    └── web_service_architecture_plan.md  # Architecture plan
+```
+
+## 🔌 API Endpoints
+
+### Authentication
+- `POST /api/auth/login` - Login (returns JWT tokens)
+- `POST /api/auth/logout` - Logout
+- `POST /api/auth/refresh` - Refresh token
+- `GET /api/auth/me` - Current user info
+
+### Configuration
+- `GET /api/config` - Get bandersnatch configuration
+- `PUT /api/config` - Update configuration
+- `GET /api/config/allowlist` - Get allowlist items
+- `POST /api/config/allowlist` - Add to allowlist
+- `DELETE /api/config/allowlist/{id}` - Remove from allowlist
+- `GET /api/config/blocklist` - Get blocklist items
+- `POST /api/config/blocklist` - Add to blocklist
+- `DELETE /api/config/blocklist/{id}` - Remove from blocklist
+
+### Synchronization
+- `GET /api/sync/status` - Current sync status
+- `POST /api/sync/start` - Start synchronization
+- `POST /api/sync/stop` - Stop synchronization
+- `GET /api/sync/jobs` - Sync job history
+
+### Packages
+- `GET /api/packages` - List all packages
+- `GET /api/packages/{name}` - Package details with versions
+- `GET /api/packages/search?q={query}` - Search packages
+- `GET /api/packages/{name}/versions` - Package versions
+
+### Patches
+- `GET /api/patches` - List generated patches
+- `POST /api/patches/create` - Create new patch
+- `GET /api/patches/{id}` - Patch details
+- `GET /api/patches/{id}/download` - Download patch archive
+- `DELETE /api/patches/{id}` - Delete patch
+
+### System
+- `GET /api/system/health` - Health check (DB, Redis, Celery)
+- `GET /api/system/metrics` - System metrics
+- `GET /api/users` - User list (admin only)
+- `POST /api/users` - Create user (admin only)
+- `DELETE /api/users/{id}` - Delete user (admin only)
+
+## 🔐 Security
+
+### User Roles
+
+| Role | Permissions |
+|------|-------------|
+| `admin` | Full access to all features including user management |
+| `user` | View, start sync, create patches, manage config |
+| `readonly` | View only (dashboard, packages, patches list) |
+
+### JWT Tokens
+- Access token: 15 minutes expiration
+- Refresh token: 7 days expiration
+- Tokens stored in localStorage (frontend)
+- Bearer token authentication for all API requests
+
+### Default Credentials
+- **Username:** `admin`
+- **Password:** `admin123`
+
+**⚠️ IMPORTANT:** Change the default password immediately after first login!
+
+## 📊 Monitoring
+
+### Health Check
+```bash
+curl http://localhost/health
+```
+
+Response example:
+```json
+{
+  "status": "healthy",
+  "services": {
+    "database": "connected",
+    "redis": "connected",
+    "celery": "running"
+  }
+}
+```
+
+### Logs
+```bash
+# All services
+docker compose -f docker-compose.web.yaml logs -f
+
+# Backend logs
+docker compose -f docker-compose.web.yaml logs -f backend
+
+# Celery worker logs
+docker compose -f docker-compose.web.yaml logs -f celery_worker
+
+# Frontend logs
+docker compose -f docker-compose.web.yaml logs -f frontend
+```
+
+### Database Access
+```bash
+# Connect to PostgreSQL
+docker compose -f docker-compose.web.yaml exec postgres psql -U bandersnatch -d bandersnatch
+
+# View tables
+\dt
+
+# View users
+SELECT id, username, role, created_at FROM users;
+```
+
+## 🛠️ Legacy Patch Generator
+
+The original patch generation functionality is still available as a standalone tool:
+
+### Package Discovery
+- **Log Parser:** Extracts URLs from bandersnatch logs
+- **Index Scanner:** Scans Simple API indexes
+- **MTime Scan:** Fallback filesystem scanning
+
+### Usage
+```bash
+# Full reindex
+cd patch
+docker compose -f docker-compose-patch.yaml run --rm python_req python reindex.py
+
+# Integrity check
+docker compose -f docker-compose-patch.yaml run --rm python_req python integrity_check.py
+
+# Generate patch
+docker compose -f docker-compose-patch.yaml up
+```
+
+## 📚 Documentation
+
+| File | Description |
+|------|-------------|
+| [`WEB_SERVICE_README.md`](WEB_SERVICE_README.md) | Web service detailed documentation |
+| [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) | Implementation status tracker |
+| [`plans/web_service_architecture_plan.md`](plans/web_service_architecture_plan.md) | Complete architecture plan |
+| [`patches/QUICKSTART.md`](patches/QUICKSTART.md) | Quick start guide for patch generator |
+| [`patches/complete_indexing_guide.md`](patches/complete_indexing_guide.md) | Complete indexing guide |
+
+## 🎯 Implementation Status
+
+| Phase | Description | Status |
+|-------|-------------|--------|
+| 1 | Basic Infrastructure | ✅ Completed |
+| 2 | Bandersnatch Integration | ✅ Completed |
+| 3 | Frontend Basic | ✅ Completed |
+| 4 | Package Management | ✅ Completed |
+| 5 | Patch Generation | ✅ Completed |
+| 6 | Security & Monitoring | 🔄 In Progress |
+| 7 | Testing & Documentation | ⏳ Pending |
+
+---
+
+<a name="pypi-mirror-manager-с-веб-интерфейсом-русский"></a>
+# PyPI Mirror Manager с веб-интерфейсом (Русский)
+
+Этот проект предоставляет комплексное решение для управления локальным зеркалом PyPI с использованием `bandersnatch` и современным веб-интерфейсом. Система включает инструменты для создания инкрементальных «патчей» Python-пакетов, предназначенных для изолированных (оффлайн) сред.
+
+## 🚀 Ключевые возможности
+
+### Веб-интерфейс (НОВОЕ!)
+- **React 18 + TypeScript** SPA с Material-UI
+- **Мониторинг статуса синхронизации** в реальном времени
+- **Управление конфигурацией** bandersnatch
+- **Просмотр пакетов** с поиском и фильтрацией
+- **Создание патчей** с разрешением зависимостей
+- **Аутентификация пользователей** с JWT токенами
+- **Ролевая модель** (admin, user, readonly)
+
+### Генерация патчей
+Существующий скрипт `patch/main.py` автоматизирует поиск и сбор недавно обновленных Python-пакетов.
+
+## 🏗️ Архитектура
+
+**Сервисы Docker Compose (6 контейнеров):**
+- `frontend` - React SPA + Nginx (reverse proxy)
+- `backend` - FastAPI REST API
+- `postgres` - PostgreSQL 15 (основная БД)
+- `redis` - Redis 7 (кэш + брокер для Celery)
+- `celery_worker` - Celery worker (фоновые задачи)
+- `celery_beat` - Celery beat (планировщик задач)
+
+## 📋 Стек технологий
+
+| Компонент | Технология |
+|-----------|------------|
+| Frontend | React 18 + TypeScript + MUI v5 |
+| State Management | Redux Toolkit + RTK Query |
+| Backend | FastAPI + Python 3.11 |
+| Database | PostgreSQL 15 |
+| Cache | Redis 7 |
+| Task Queue | Celery 5 |
+| Web Server | Nginx (встроен во frontend) |
+| Container | Docker + Docker Compose |
+
+## 📦 Быстрый старт
+
+### 1. Настройка окружения
+
+```bash
+# Скопируйте файл окружения
+cp backend/.env.example backend/.env
+
+# Отредактируйте SECRET_KEY в backend/.env
+# Сгенерируйте: openssl rand -hex 32
+```
+
+### 2. Запуск всех сервисов
+
+```bash
+# Запуск веб-сервиса со всеми компонентами
+docker compose -f docker-compose.web.yaml up -d
+
+# Проверка статуса
+docker compose -f docker-compose.web.yaml ps
+```
+
+**Ожидаемый результат:**
+```
+NAME                        STATUS
+bandersnatch-frontend       Up (healthy)
+bandersnatch-backend        Up (healthy)
+bandersnatch-postgres       Up (healthy)
+bandersnatch-redis          Up (healthy)
+bandersnatch-celery-worker  Up
+bandersnatch-celery-beat    Up
+```
+
+### 3. Доступ к веб-интерфейсу
+
+- **URL:** http://localhost
+- **Логин:** `admin`
+- **Пароль:** `admin123`
+
+**Важно:** Смените пароль после первого входа!
+
+### 4. Legacy генератор патчей
+
+```bash
+# Запуск только сервиса зеркала
+docker compose -f compose.yaml up -d
+
+# Генерация патча
+cd patch
+docker compose -f docker-compose-patch.yaml up
+```
+
+## 🔌 API Endpoints
+
+### Аутентификация
+- `POST /api/auth/login` - Вход (возвращает JWT токены)
+- `POST /api/auth/logout` - Выход
+- `POST /api/auth/refresh` - Обновление токена
+- `GET /api/auth/me` - Информация о текущем пользователе
 
 ### Конфигурация
-Система настраивается через переменные окружения:
-- `HOURS_WINDOW`: Временное окно для обнаружения обновлений (по умолчанию: 24ч).
-- `MIRROR_PATH`: Путь к локальному зеркалу PyPI.
-- `LOG_PATH`: Путь к лог-файлу bandersnatch.
-- `OUTPUT_DIR`: Директория для сохранения созданных патчей.
-- `USE_LOG_PARSER` / `USE_INDEX_FILES`: Переключатели методов обнаружения.
+- `GET /api/config` - Получить конфигурацию bandersnatch
+- `PUT /api/config` - Обновить конфигурацию
+- `GET /api/config/allowlist` - Получить элементы allowlist
+- `POST /api/config/allowlist` - Добавить в allowlist
+- `DELETE /api/config/allowlist/{id}` - Удалить из allowlist
+- `GET /api/config/blocklist` - Получить элементы blocklist
+- `POST /api/config/blocklist` - Добавить в blocklist
+- `DELETE /api/config/blocklist/{id}` - Удалить из blocklist
 
-## 📦 Использование
+### Синхронизация
+- `GET /api/sync/status` - Текущий статус синхронизации
+- `POST /api/sync/start` - Запустить синхронизацию
+- `POST /api/sync/stop` - Остановить синхронизацию
+- `GET /api/sync/jobs` - История заданий синхронизации
 
-Инструмент контейнеризирован для обеспечения стабильного выполнения. Его можно развернуть с помощью предоставленного `compose.yaml` или конкретного `patch/Dockerfile`.
+### Пакеты
+- `GET /api/packages` - Список всех пакетов
+- `GET /api/packages/{name}` - Детали пакета с версиями
+- `GET /api/packages/search?q={query}` - Поиск пакетов
+- `GET /api/packages/{name}/versions` - Версии пакета
 
-1. **Инициализация зеркала:** Настройте и запустите `bandersnatch` для синхронизации с PyPI.
-2. **Генерация патча:** Запустите скрипт `patch/main.py` (через Docker) для сбора обновлений.
-3. **Развертывание:** Перенесите полученный архив `.tar.gz` и манифест на оффлайн-машину.
+### Патчи
+- `GET /api/patches` - Список сгенерированных патчей
+- `POST /api/patches/create` - Создать новый патч
+- `GET /api/patches/{id}` - Детали патча
+- `GET /api/patches/{id}/download` - Скачать архив патча
+- `DELETE /api/patches/{id}` - Удалить патч
+
+### Система
+- `GET /api/system/health` - Проверка здоровья (БД, Redis, Celery)
+- `GET /api/system/metrics` - Метрики системы
+- `GET /api/users` - Список пользователей (только admin)
+- `POST /api/users` - Создать пользователя (только admin)
+- `DELETE /api/users/{id}` - Удалить пользователя (только admin)
+
+## 🔐 Безопасность
+
+### Роли пользователей
+
+| Роль | Права доступа |
+|------|---------------|
+| `admin` | Полный доступ ко всем функциям, включая управление пользователями |
+| `user` | Просмотр, запуск синхронизации, создание патчей, управление конфигурацией |
+| `readonly` | Только просмотр (дашборд, пакеты, список патчей) |
+
+### JWT токены
+- Access token: 15 минут
+- Refresh token: 7 дней
+- Токены хранятся в localStorage (frontend)
+- Bearer token аутентификация для всех API запросов
+
+### Учетные данные по умолчанию
+- **Имя пользователя:** `admin`
+- **Пароль:** `admin123`
+
+**⚠️ ВАЖНО:** Немедленно смените пароль по умолчанию после первого входа!
+
+## 📊 Мониторинг
+
+### Health Check
+```bash
+curl http://localhost/health
+```
+
+Пример ответа:
+```json
+{
+  "status": "healthy",
+  "services": {
+    "database": "connected",
+    "redis": "connected",
+    "celery": "running"
+  }
+}
+```
+
+### Логи
+```bash
+# Все сервисы
+docker compose -f docker-compose.web.yaml logs -f
+
+# Логи backend
+docker compose -f docker-compose.web.yaml logs -f backend
+
+# Логи Celery worker
+docker compose -f docker-compose.web.yaml logs -f celery_worker
+
+# Логи frontend
+docker compose -f docker-compose.web.yaml logs -f frontend
+```
+
+### Доступ к базе данных
+```bash
+# Подключение к PostgreSQL
+docker compose -f docker-compose.web.yaml exec postgres psql -U bandersnatch -d bandersnatch
+
+# Просмотр таблиц
+\dt
+
+# Просмотр пользователей
+SELECT id, username, role, created_at FROM users;
+```
+
+## 🛠️ Legacy генератор патчей
+
+Оригинальная функциональность генерации патчей доступна как автономный инструмент:
+
+### Использование
+```bash
+# Полное переиндексирование
+cd patch
+docker compose -f docker-compose-patch.yaml run --rm python_req python reindex.py
+
+# Проверка целостности
+docker compose -f docker-compose-patch.yaml run --rm python_req python integrity_check.py
+
+# Генерация патча
+docker compose -f docker-compose-patch.yaml up
+```
+
+## 📚 Документация
+
+| Файл | Описание |
+|------|----------|
+| [`WEB_SERVICE_README.md`](WEB_SERVICE_README.md) | Подробная документация веб-сервиса |
+| [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) | Трекер статуса реализации |
+| [`plans/web_service_architecture_plan.md`](plans/web_service_architecture_plan.md) | Полный план архитектуры |
+| [`patches/QUICKSTART.md`](patches/QUICKSTART.md) | Быстрый старт для генератора патчей |
+| [`patches/complete_indexing_guide.md`](patches/complete_indexing_guide.md) | Полное руководство по индексации |
+
+## 🎯 Статус реализации
+
+| Фаза | Описание | Статус |
+|------|----------|--------|
+| 1 | Базовая инфраструктура | ✅ Завершено |
+| 2 | Интеграция с bandersnatch | ✅ Завершено |
+| 3 | Frontend базовый | ✅ Завершено |
+| 4 | Управление пакетами | ✅ Завершено |
+| 5 | Генерация патчей | ✅ Завершено |
+| 6 | Безопасность и мониторинг | 🔄 В процессе |
+| 7 | Тестирование и документация | ⏳ Ожидает |
