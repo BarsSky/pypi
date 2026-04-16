@@ -19,9 +19,9 @@ router = APIRouter()
 
 @router.get("", response_model=List[UserResponse])
 async def list_users(
+    current_user: AdminUser,
     skip: int = 0,
     limit: int = 100,
-    current_user: User = Depends(AdminUser),
     db: AsyncSession = Depends(get_db),
 ):
     """Список пользователей (только admin)"""
@@ -33,7 +33,7 @@ async def list_users(
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     user_data: UserCreate,
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Создание пользователя (только admin)"""
@@ -69,7 +69,7 @@ async def create_user(
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user(
     user_id: uuid.UUID,
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Получение пользователя"""
@@ -89,7 +89,7 @@ async def get_user(
 async def update_user(
     user_id: uuid.UUID,
     user_data: UserUpdate,
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Обновление пользователя (только admin)"""
@@ -140,7 +140,7 @@ async def update_user(
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(
     user_id: uuid.UUID,
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Удаление пользователя (только admin)"""

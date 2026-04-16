@@ -102,15 +102,14 @@ class BandersnatchService:
         """
         from app.database import async_session_maker
         from app.models.sync_job import SyncJob
+        from sqlalchemy import select
         
         self._running = True
         log_path = Path(settings.LOG_PATH) / f"bandersnatch-{job_id}.log"
         
         async with async_session_maker() as db:
             # Обновление статуса задания
-            result = await db.execute(
-                await db.execute(select(SyncJob).where(SyncJob.id == job_id))
-            )
+            result = await db.execute(select(SyncJob).where(SyncJob.id == job_id))
             job = result.scalar_one_or_none()
             
             if job:

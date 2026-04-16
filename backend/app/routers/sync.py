@@ -20,7 +20,7 @@ router = APIRouter()
 
 @router.get("/status", response_model=SyncJobStatusSchema)
 async def get_sync_status(
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Получить статус текущей синхронизации"""
@@ -61,7 +61,7 @@ async def get_sync_status(
 @router.post("/start", response_model=SyncJobResponse, status_code=status.HTTP_201_CREATED)
 async def start_sync(
     background_tasks: BackgroundTasks,
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Запустить синхронизацию (только admin)"""
@@ -104,7 +104,7 @@ async def start_sync(
 
 @router.post("/stop")
 async def stop_sync(
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Остановить синхронизацию (только admin)"""
@@ -135,11 +135,11 @@ async def stop_sync(
 
 @router.get("/jobs", response_model=List[SyncJobResponse])
 async def list_sync_jobs(
+    current_user: ActiveUser,
+    db: AsyncSession = Depends(get_db),
     skip: int = 0,
     limit: int = 50,
     status_filter: str | None = None,
-    current_user: User = Depends(ActiveUser),
-    db: AsyncSession = Depends(get_db),
 ):
     """Список заданий синхронизации"""
     query = select(SyncJob).order_by(SyncJob.created_at.desc()).offset(skip).limit(limit)
@@ -174,7 +174,7 @@ async def list_sync_jobs(
 @router.get("/jobs/{job_id}", response_model=SyncJobResponse)
 async def get_sync_job(
     job_id: uuid.UUID,
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Детали задания синхронизации"""

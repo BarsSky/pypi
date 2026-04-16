@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
-import axios from 'axios'
+import { apiClient } from '../api/client'
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -44,7 +44,7 @@ const initialState: SyncState = {
 export const getSyncStatus = createAsyncThunk<SyncStatus>(
   'sync/status',
   async () => {
-    const response = await axios.get(`${API_URL}/sync/status`)
+    const response = await apiClient.get(`${API_URL}/sync/status`)
     return response.data
   }
 )
@@ -52,7 +52,7 @@ export const getSyncStatus = createAsyncThunk<SyncStatus>(
 export const startSync = createAsyncThunk<SyncJob>(
   'sync/start',
   async () => {
-    const response = await axios.post(`${API_URL}/sync/start`)
+    const response = await apiClient.post(`${API_URL}/sync/start`)
     return response.data
   }
 )
@@ -60,14 +60,14 @@ export const startSync = createAsyncThunk<SyncJob>(
 export const stopSync = createAsyncThunk<void>(
   'sync/stop',
   async () => {
-    await axios.post(`${API_URL}/sync/stop`)
+    await apiClient.post(`${API_URL}/sync/stop`)
   }
 )
 
 export const getSyncJobs = createAsyncThunk<SyncJob[]>(
   'sync/jobs',
   async () => {
-    const response = await axios.get(`${API_URL}/sync/jobs`)
+    const response = await apiClient.get(`${API_URL}/sync/jobs`)
     return response.data
   }
 )

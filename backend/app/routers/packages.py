@@ -18,10 +18,10 @@ router = APIRouter()
 
 @router.get("", response_model=List[PackageSearchResponse])
 async def list_packages(
+    current_user: ActiveUser,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     search: Optional[str] = None,
-    current_user: User = Depends(ActiveUser),
     db: AsyncSession = Depends(get_db),
 ):
     """Список пакетов с пагинацией и поиском"""
@@ -55,7 +55,7 @@ async def list_packages(
 @router.get("/{package_name}", response_model=PackageResponse)
 async def get_package(
     package_name: str,
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Детали пакета"""
@@ -104,9 +104,9 @@ async def get_package(
 @router.get("/{package_name}/versions", response_model=List[PackageVersionResponse])
 async def list_package_versions(
     package_name: str,
+    current_user: ActiveUser,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
-    current_user: User = Depends(ActiveUser),
     db: AsyncSession = Depends(get_db),
 ):
     """Список версий пакета"""
@@ -146,9 +146,9 @@ async def list_package_versions(
 
 @router.get("/search")
 async def search_packages(
+    current_user: ActiveUser,
     q: str = Query(..., min_length=1, description="Search query"),
     limit: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(ActiveUser),
     db: AsyncSession = Depends(get_db),
 ):
     """Поиск пакетов"""

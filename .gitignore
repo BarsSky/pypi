@@ -9,3 +9,4 @@ pypi_patch*
 *.whl
 *tar.gz
 __pycache__/
+.env

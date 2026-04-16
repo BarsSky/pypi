@@ -21,11 +21,11 @@ router = APIRouter()
 
 @router.get("", response_model=List[PatchResponse])
 async def list_patches(
+    current_user: ActiveUser,
+    db: AsyncSession = Depends(get_db),
     skip: int = 0,
     limit: int = 50,
     status_filter: Optional[str] = None,
-    current_user: User = Depends(ActiveUser),
-    db: AsyncSession = Depends(get_db),
 ):
     """Список патчей"""
     query = select(Patch).order_by(Patch.created_at.desc()).offset(skip).limit(limit)
@@ -62,7 +62,7 @@ async def list_patches(
 @router.get("/{patch_id}", response_model=PatchResponse)
 async def get_patch(
     patch_id: uuid.UUID,
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Детали патча"""
@@ -95,7 +95,7 @@ async def get_patch(
 async def create_patch(
     patch_data: PatchCreate,
     background_tasks: BackgroundTasks,
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Создать новый патч (только admin)"""
@@ -139,7 +139,7 @@ async def create_patch(
 @router.get("/{patch_id}/download")
 async def download_patch(
     patch_id: uuid.UUID,
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Скачать архив патча"""
@@ -168,7 +168,7 @@ async def download_patch(
 @router.get("/{patch_id}/manifest")
 async def get_patch_manifest(
     patch_id: uuid.UUID,
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Получить манифест патча"""
@@ -199,7 +199,7 @@ async def get_patch_manifest(
 @router.post("/export")
 async def export_data(
     background_tasks: BackgroundTasks,
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Экспорт данных в архив (только admin)"""

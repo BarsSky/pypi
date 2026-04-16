@@ -7,7 +7,31 @@ export const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  responseType: 'json',
 })
+
+// Метод для скачивания файлов
+export const downloadFile = async (url: string, filename: string): Promise<void> => {
+  const token = localStorage.getItem('accessToken')
+  const response = await axios.get(url, {
+    baseURL: API_URL,
+    responseType: 'blob',
+    headers: {
+      'Authorization': token ? `Bearer ${token}` : '',
+    },
+  })
+  
+  // Проверяем, не является ли ответ ошибкой (например, HTML вместо blob)
+  const blob = new Blob([response.data], { type: 'text/plain' })
+  const downloadUrl = window.URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = downloadUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  window.URL.revokeObjectURL(downloadUrl)
+}
 
 // Interceptor для добавления токена
 apiClient.interceptors.request.use(

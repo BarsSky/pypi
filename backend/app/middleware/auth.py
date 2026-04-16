@@ -12,21 +12,14 @@ from app.models.user import User
 from app.utils.security import verify_token
 
 
-security = HTTPBearer(auto_error=False)
+security = HTTPBearer()
 
 
 async def get_current_user(
-    credentials: Annotated[Optional[HTTPAuthorizationCredentials], Depends(security)],
-    db: Annotated[AsyncSession, Depends(get_db)],
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
     """Получить текущего пользователя из токена"""
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    
     payload = verify_token(credentials.credentials)
     if payload is None:
         raise HTTPException(
@@ -57,7 +50,7 @@ async def get_current_user(
 
 
 async def get_current_active_user(
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: User = Depends(get_current_user),
 ) -> User:
     """Получить активного пользователя"""
     if not current_user.is_active:
@@ -68,17 +61,16 @@ async def get_current_active_user(
     return current_user
 
 
-async def require_role(
-    role: str,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+async def get_admin_user(
+    current_user: User = Depends(get_current_active_user),
 ) -> User:
-    """Проверка роли пользователя"""
+    """Зависимость для проверки admin роли"""
     role_hierarchy = {"readonly": 0, "user": 1, "admin": 2}
     
-    if role_hierarchy.get(current_user.role, 0) < role_hierarchy.get(role, 0):
+    if role_hierarchy.get(current_user.role, 0) < role_hierarchy.get("admin", 0):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Required role: {role}",
+            detail="Required role: admin",
         )
     
     return current_user
@@ -87,4 +79,4 @@ async def require_role(
 # Зависимости для использования в роутерах
 CurrentUser = Annotated[User, Depends(get_current_user)]
 ActiveUser = Annotated[User, Depends(get_current_active_user)]
-AdminUser = Annotated[User, Depends(lambda: require_role("admin"))]
+AdminUser = Annotated[User, Depends(get_admin_user)]

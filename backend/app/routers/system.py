@@ -29,7 +29,7 @@ async def health_check():
 
 @router.get("/metrics")
 async def get_metrics(
-    current_user: User = Depends(AdminUser),
+    current_user: AdminUser,
     db: AsyncSession = Depends(get_db),
 ):
     """Метрики системы (только admin)"""
@@ -63,8 +63,8 @@ async def get_metrics(
 
 @router.get("/logs")
 async def get_logs(
+    current_user: AdminUser,
     lines: int = 100,
-    current_user: User = Depends(AdminUser),
 ):
     """Получить логи приложения (только admin)"""
     # TODO: Реализовать чтение логов из файла
@@ -76,7 +76,7 @@ async def get_logs(
 
 @router.get("/info")
 async def system_info(
-    current_user: User = Depends(ActiveUser),
+    current_user: ActiveUser,
 ):
     """Информация о системе"""
     return {
