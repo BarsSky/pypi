@@ -10,3 +10,5 @@ pypi_patch*
 *tar.gz
 __pycache__/
 .env
+*.pem
+certs/

@@ -24,6 +24,7 @@ import {
   Sync as SyncIcon,
   Inventory as PackageIcon,
   Extension as PatchIcon,
+  Folder as FolderIcon,
   Menu as MenuIcon,
   AccountCircle,
   Logout,
@@ -39,6 +40,7 @@ const menuItems = [
   { text: 'Sync', icon: <SyncIcon />, path: '/sync' },
   { text: 'Packages', icon: <PackageIcon />, path: '/packages' },
   { text: 'Patches', icon: <PatchIcon />, path: '/patches' },
+  { text: 'Repository', icon: <FolderIcon />, path: '/repository' },
 ]
 
 export default function Layout() {

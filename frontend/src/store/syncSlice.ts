@@ -41,34 +41,54 @@ const initialState: SyncState = {
   error: null,
 }
 
-export const getSyncStatus = createAsyncThunk<SyncStatus>(
+export const getSyncStatus = createAsyncThunk<SyncStatus, void, { rejectValue: string }>(
   'sync/status',
-  async () => {
-    const response = await apiClient.get(`${API_URL}/sync/status`)
-    return response.data
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await apiClient.get(`${API_URL}/sync/status`)
+      return response.data
+    } catch (error: any) {
+      console.error('Sync status error:', error)
+      return rejectWithValue(error.response?.data?.detail || error.message || 'Failed to fetch sync status')
+    }
   }
 )
 
-export const startSync = createAsyncThunk<SyncJob>(
+export const startSync = createAsyncThunk<SyncJob, void, { rejectValue: string }>(
   'sync/start',
-  async () => {
-    const response = await apiClient.post(`${API_URL}/sync/start`)
-    return response.data
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await apiClient.post(`${API_URL}/sync/start`)
+      return response.data
+    } catch (error: any) {
+      console.error('Start sync error:', error)
+      return rejectWithValue(error.response?.data?.detail || error.message || 'Failed to start sync')
+    }
   }
 )
 
-export const stopSync = createAsyncThunk<void>(
+export const stopSync = createAsyncThunk<void, void, { rejectValue: string }>(
   'sync/stop',
-  async () => {
-    await apiClient.post(`${API_URL}/sync/stop`)
+  async (_, { rejectWithValue }) => {
+    try {
+      await apiClient.post(`${API_URL}/sync/stop`)
+    } catch (error: any) {
+      console.error('Stop sync error:', error)
+      return rejectWithValue(error.response?.data?.detail || error.message || 'Failed to stop sync')
+    }
   }
 )
 
-export const getSyncJobs = createAsyncThunk<SyncJob[]>(
+export const getSyncJobs = createAsyncThunk<SyncJob[], void, { rejectValue: string }>(
   'sync/jobs',
-  async () => {
-    const response = await apiClient.get(`${API_URL}/sync/jobs`)
-    return response.data
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await apiClient.get(`${API_URL}/sync/jobs`)
+      return response.data
+    } catch (error: any) {
+      console.error('Sync jobs error:', error)
+      return rejectWithValue(error.response?.data?.detail || error.message || 'Failed to fetch sync jobs')
+    }
   }
 )
 
@@ -82,21 +102,52 @@ const syncSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(getSyncStatus.fulfilled, (state, action) => {
-        state.status = action.payload
-      })
-      .addCase(startSync.fulfilled, (state, action) => {
-        state.jobs.unshift(action.payload)
-      })
-      .addCase(getSyncJobs.fulfilled, (state, action) => {
-        state.jobs = action.payload
-      })
       .addCase(getSyncStatus.pending, (state) => {
         state.loading = true
       })
+      .addCase(getSyncStatus.fulfilled, (state, action) => {
+        state.loading = false
+        state.status = action.payload
+        state.error = null
+      })
       .addCase(getSyncStatus.rejected, (state, action) => {
         state.loading = false
-        state.error = action.error.message || 'Failed to fetch sync status'
+        state.error = action.payload || action.error.message || 'Failed to fetch sync status'
+      })
+      .addCase(startSync.pending, (state) => {
+        state.loading = true
+      })
+      .addCase(startSync.fulfilled, (state, action) => {
+        state.loading = false
+        state.jobs.unshift(action.payload)
+        state.error = null
+      })
+      .addCase(startSync.rejected, (state, action) => {
+        state.loading = false
+        state.error = action.payload || action.error.message || 'Failed to start sync'
+      })
+      .addCase(stopSync.pending, (state) => {
+        state.loading = true
+      })
+      .addCase(stopSync.fulfilled, (state) => {
+        state.loading = false
+        state.error = null
+      })
+      .addCase(stopSync.rejected, (state, action) => {
+        state.loading = false
+        state.error = action.payload || action.error.message || 'Failed to stop sync'
+      })
+      .addCase(getSyncJobs.pending, (state) => {
+        state.loading = true
+      })
+      .addCase(getSyncJobs.fulfilled, (state, action) => {
+        state.loading = false
+        state.jobs = action.payload
+        state.error = null
+      })
+      .addCase(getSyncJobs.rejected, (state, action) => {
+        state.loading = false
+        state.error = action.payload || action.error.message || 'Failed to fetch sync jobs'
       })
   },
 })

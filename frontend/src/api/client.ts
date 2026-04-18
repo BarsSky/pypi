@@ -40,18 +40,27 @@ apiClient.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
+    // Добавляем логирование для отладки
+    console.log('[API] Request:', config.method?.toUpperCase(), config.url, config.headers.Authorization ? '(authenticated)' : '(no token)')
     return config
   },
   (error) => {
+    console.error('[API] Request error:', error)
     return Promise.reject(error)
   }
 )
 
 // Interceptor для обработки ошибок авторизации
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    console.log('[API] Response:', response.config.url, 'Status:', response.status)
+    return response
+  },
   async (error) => {
+    console.error('[API] Response error:', error.config?.url, 'Status:', error.response?.status, 'Data:', error.response?.data)
+    
     if (error.response?.status === 401) {
+      console.log('[API] 401 Unauthorized - attempting token refresh')
       // Попытка обновить токен
       const refreshToken = localStorage.getItem('refreshToken')
       if (refreshToken) {
@@ -61,18 +70,32 @@ apiClient.interceptors.response.use(
           })
           const newToken = response.data.access_token
           localStorage.setItem('accessToken', newToken)
+          console.log('[API] Token refreshed successfully')
           
           // Повтор оригинального запроса
           error.config.headers.Authorization = `Bearer ${newToken}`
           return apiClient(error.config)
-        } catch {
+        } catch (refreshError) {
+          console.error('[API] Token refresh failed - logging out')
           // Ошибка refresh - выходим
           localStorage.removeItem('accessToken')
           localStorage.removeItem('refreshToken')
           window.location.href = '/login'
         }
+      } else {
+        console.warn('[API] No refresh token - redirecting to login')
+        window.location.href = '/login'
       }
     }
+    
+    if (error.response?.status === 404) {
+      console.error('[API] 404 Not Found:', error.config?.url)
+    }
+    
+    if (error.response?.status === 403) {
+      console.error('[API] 403 Forbidden:', error.config?.url)
+    }
+    
     return Promise.reject(error)
   }
 )

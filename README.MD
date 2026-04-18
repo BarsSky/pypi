@@ -9,6 +9,16 @@
 
 This project provides a comprehensive solution for managing a local PyPI mirror using `bandersnatch` with a modern web interface. The system includes tools for generating incremental "patches" of Python packages designed for air-gapped (offline) environments.
 
+### 🔥 НОВОЕ: Единая интеграция сервисов
+
+Проект теперь использует **единую конфигурацию Docker Compose** с централизованным управлением путями:
+
+- **`PYPI_MIRROR_PATH`** - одна переменная для всех сервисов
+- **Согласованная структура томов** - bandersnatch, backend, patch используют одни данные
+- **Профили запуска** - выбирайте нужные сервисы для вашего сценария
+
+📖 Подробное руководство: [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md)
+
 ## 🚀 Key Features
 
 ### Web Interface (NEW!)
@@ -85,7 +95,14 @@ The existing `patch/main.py` script automates identification and collection of r
 ### 1. Setup Environment
 
 ```bash
-# Copy environment file
+# Copy global environment file
+cp .env.example .env
+
+# Edit PYPI_MIRROR_PATH in .env
+# Windows: PYPI_MIRROR_PATH=C:/Ollama/pypi/packages
+# Linux/Mac: PYPI_MIRROR_PATH=/home/user/pypi/packages
+
+# Copy backend environment file
 cp backend/.env.example backend/.env
 
 # Edit SECRET_KEY in backend/.env
@@ -95,11 +112,11 @@ cp backend/.env.example backend/.env
 ### 2. Start All Services
 
 ```bash
-# Start web service with all components
-docker compose -f docker-compose.web.yaml up -d
+# Start web service with all components (default profile)
+docker compose up -d
 
 # Check status
-docker compose -f docker-compose.web.yaml ps
+docker compose ps
 ```
 
 **Expected output:**
@@ -121,36 +138,51 @@ bandersnatch-celery-beat    Up
 
 **Important:** Change the default password after first login!
 
-### 4. Legacy Patch Generator
+### 4. Start Bandersnatch Mirror
 
 ```bash
-# Start mirror service only
-docker compose -f compose.yaml up -d
+# Start bandersnatch service (mirror profile)
+docker compose --profile mirror up -d bandersnatch
 
-# Generate patch
-cd patch
-docker compose -f docker-compose-patch.yaml up
+# Check logs
+docker compose --profile mirror logs -f bandersnatch
+```
+
+### 5. Generate Patch
+
+```bash
+# Run patch generator (patch profile)
+docker compose --profile patch run --rm patch_generator
+
+# Or full reindex (reindex profile)
+docker compose --profile reindex run --rm reindex
 ```
 
 ## 📁 Project Structure
 
 ```
 .
+├── .env                        # 🆕 Глобальная конфигурация (PYPI_MIRROR_PATH)
+├── .env.example                # 🆕 Шаблон глобальной конфигурации
+├── compose.yaml                # 🆕 Единая конфигурация Docker Compose
 ├── backend/                    # FastAPI backend
 │   ├── app/
 │   │   ├── main.py            # Entry point
-│   │   ├── config.py          # Configuration
+│   │   ├── config.py          # Configuration (+ PYPI_MIRROR_PATH)
 │   │   ├── database.py        # Database connection
 │   │   ├── models/            # SQLAlchemy models (8 tables)
 │   │   ├── schemas/           # Pydantic schemas
 │   │   ├── routers/           # API endpoints (6 routers)
 │   │   ├── services/          # Business logic
+│   │   │   ├── bandersnatch.py    # Bandersnatch service
+│   │   │   ├── patch_generator.py # Patch generation
+│   │   │   └── package_resolver.py # Dependency resolution
 │   │   ├── tasks/             # Celery tasks
 │   │   ├── middleware/        # Middleware (auth, logging)
 │   │   └── utils/             # Utilities
 │   ├── alembic/               # Database migrations
 │   ├── requirements.txt
-│   ├── .env                   # Environment variables
+│   ├── .env                   # Backend environment variables
 │   └── Dockerfile
 ├── frontend/                   # React frontend + Nginx
 │   ├── src/
@@ -174,19 +206,25 @@ docker compose -f docker-compose-patch.yaml up
 │   ├── package.json
 │   ├── nginx.conf             # Nginx config for SPA
 │   └── Dockerfile
-├── patch/                      # Legacy patch generator
+├── patch/                      # Legacy patch generator (интегрирован)
 │   ├── main.py                # Main patch generator
 │   ├── reindex.py             # Full reindexer
 │   ├── integrity_check.py     # Integrity validation
-│   └── state_manager.py       # State persistence
+│   ├── state_manager.py       # State persistence
+│   ├── Dockerfile             # 🆕 Образ для Docker Compose
+│   └── requirements.txt
 ├── bandersnatch/              # Bandersnatch configuration
-│   ├── bandersnatch.conf      # Main config
-│   └── bandersnatch_dev.conf  # Development config
-├── packages/                  # Mirror storage
+│   ├── bandersnatch.conf      # Main config (обновлена)
+│   └── bandersnatch-log.conf  # Logging configuration
+├── packages/                   # 📦 PYPI_MIRROR_PATH - Mirror storage
+│   └── web/
+│       ├── packages/          # Downloaded packages
+│       └── simple/            # Simple API indexes
 ├── patches/                   # Generated patches
 ├── logs/                      # Log files
-├── compose.yaml               # Legacy compose (mirror only)
-├── docker-compose.web.yaml    # Full web service compose
+│   └── banderlogfile.log      # Bandersnatch log
+├── docs/
+│   └── INTEGRATION_GUIDE.md   # 🆕 Полное руководство по интеграции
 ├── WEB_SERVICE_README.md      # Web service documentation
 ├── IMPLEMENTATION_STATUS.md   # Implementation status
 └── plans/
@@ -281,22 +319,28 @@ Response example:
 ### Logs
 ```bash
 # All services
-docker compose -f docker-compose.web.yaml logs -f
+docker compose logs -f
 
 # Backend logs
-docker compose -f docker-compose.web.yaml logs -f backend
+docker compose logs -f backend
 
 # Celery worker logs
-docker compose -f docker-compose.web.yaml logs -f celery_worker
+docker compose logs -f celery_worker
 
 # Frontend logs
-docker compose -f docker-compose.web.yaml logs -f frontend
+docker compose logs -f frontend
+
+# Bandersnatch logs (mirror profile)
+docker compose --profile mirror logs -f bandersnatch
+
+# Patch generator logs (patch profile)
+docker compose --profile patch logs -f patch_generator
 ```
 
 ### Database Access
 ```bash
 # Connect to PostgreSQL
-docker compose -f docker-compose.web.yaml exec postgres psql -U bandersnatch -d bandersnatch
+docker compose exec postgres psql -U bandersnatch -d bandersnatch
 
 # View tables
 \dt
@@ -305,9 +349,9 @@ docker compose -f docker-compose.web.yaml exec postgres psql -U bandersnatch -d 
 SELECT id, username, role, created_at FROM users;
 ```
 
-## 🛠️ Legacy Patch Generator
+## 🛠️ Patch Generator
 
-The original patch generation functionality is still available as a standalone tool:
+The patch generation functionality is now integrated into the main compose.yaml:
 
 ### Package Discovery
 - **Log Parser:** Extracts URLs from bandersnatch logs
@@ -316,14 +360,20 @@ The original patch generation functionality is still available as a standalone t
 
 ### Usage
 ```bash
-# Full reindex
-cd patch
-docker compose -f docker-compose-patch.yaml run --rm python_req python reindex.py
+# Full reindex (reindex profile)
+docker compose --profile reindex run --rm reindex
 
 # Integrity check
-docker compose -f docker-compose-patch.yaml run --rm python_req python integrity_check.py
+docker compose --profile patch run --rm patch_generator python integrity_check.py
 
-# Generate patch
+# Generate patch (patch profile)
+docker compose --profile patch run --rm patch_generator
+```
+
+### Legacy Standalone Mode
+The original `docker-compose-patch.yaml` is still available for standalone usage:
+```bash
+cd patch
 docker compose -f docker-compose-patch.yaml up
 ```
 
@@ -331,6 +381,7 @@ docker compose -f docker-compose-patch.yaml up
 
 | File | Description |
 |------|-------------|
+| [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) | 🆕 Полное руководство по интеграции сервисов |
 | [`WEB_SERVICE_README.md`](WEB_SERVICE_README.md) | Web service detailed documentation |
 | [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) | Implementation status tracker |
 | [`plans/web_service_architecture_plan.md`](plans/web_service_architecture_plan.md) | Complete architecture plan |
@@ -398,7 +449,14 @@ docker compose -f docker-compose-patch.yaml up
 ### 1. Настройка окружения
 
 ```bash
-# Скопируйте файл окружения
+# Скопируйте глобальный файл окружения
+cp .env.example .env
+
+# Отредактируйте PYPI_MIRROR_PATH в .env
+# Windows: PYPI_MIRROR_PATH=C:/Ollama/pypi/packages
+# Linux/Mac: PYPI_MIRROR_PATH=/home/user/pypi/packages
+
+# Скопируйте файл окружения backend
 cp backend/.env.example backend/.env
 
 # Отредактируйте SECRET_KEY в backend/.env
@@ -408,11 +466,11 @@ cp backend/.env.example backend/.env
 ### 2. Запуск всех сервисов
 
 ```bash
-# Запуск веб-сервиса со всеми компонентами
-docker compose -f docker-compose.web.yaml up -d
+# Запуск веб-сервиса со всеми компонентами (профиль по умолчанию)
+docker compose up -d
 
 # Проверка статуса
-docker compose -f docker-compose.web.yaml ps
+docker compose ps
 ```
 
 **Ожидаемый результат:**
@@ -434,15 +492,24 @@ bandersnatch-celery-beat    Up
 
 **Важно:** Смените пароль после первого входа!
 
-### 4. Legacy генератор патчей
+### 4. Запуск зеркала Bandersnatch
 
 ```bash
-# Запуск только сервиса зеркала
-docker compose -f compose.yaml up -d
+# Запуск сервиса bandersnatch (профиль mirror)
+docker compose --profile mirror up -d bandersnatch
 
-# Генерация патча
-cd patch
-docker compose -f docker-compose-patch.yaml up
+# Просмотр логов
+docker compose --profile mirror logs -f bandersnatch
+```
+
+### 5. Генерация патча
+
+```bash
+# Запуск генератора патчей (профиль patch)
+docker compose --profile patch run --rm patch_generator
+
+# Или полное переиндексирование (профиль reindex)
+docker compose --profile reindex run --rm reindex
 ```
 
 ## 🔌 API Endpoints
@@ -533,22 +600,28 @@ curl http://localhost/health
 ### Логи
 ```bash
 # Все сервисы
-docker compose -f docker-compose.web.yaml logs -f
+docker compose logs -f
 
 # Логи backend
-docker compose -f docker-compose.web.yaml logs -f backend
+docker compose logs -f backend
 
 # Логи Celery worker
-docker compose -f docker-compose.web.yaml logs -f celery_worker
+docker compose logs -f celery_worker
 
 # Логи frontend
-docker compose -f docker-compose.web.yaml logs -f frontend
+docker compose logs -f frontend
+
+# Логи bandersnatch (профиль mirror)
+docker compose --profile mirror logs -f bandersnatch
+
+# Логи генератора патчей (профиль patch)
+docker compose --profile patch logs -f patch_generator
 ```
 
 ### Доступ к базе данных
 ```bash
 # Подключение к PostgreSQL
-docker compose -f docker-compose.web.yaml exec postgres psql -U bandersnatch -d bandersnatch
+docker compose exec postgres psql -U bandersnatch -d bandersnatch
 
 # Просмотр таблиц
 \dt
@@ -557,20 +630,26 @@ docker compose -f docker-compose.web.yaml exec postgres psql -U bandersnatch -d 
 SELECT id, username, role, created_at FROM users;
 ```
 
-## 🛠️ Legacy генератор патчей
+## 🛠️ Генератор патчей
 
-Оригинальная функциональность генерации патчей доступна как автономный инструмент:
+Функциональность генерации патчей теперь интегрирована в основной compose.yaml:
 
 ### Использование
 ```bash
-# Полное переиндексирование
-cd patch
-docker compose -f docker-compose-patch.yaml run --rm python_req python reindex.py
+# Полное переиндексирование (профиль reindex)
+docker compose --profile reindex run --rm reindex
 
 # Проверка целостности
-docker compose -f docker-compose-patch.yaml run --rm python_req python integrity_check.py
+docker compose --profile patch run --rm patch_generator python integrity_check.py
 
-# Генерация патча
+# Генерация патча (профиль patch)
+docker compose --profile patch run --rm patch_generator
+```
+
+### Legacy автономный режим
+Оригинальный `docker-compose-patch.yaml` все еще доступен для автономного использования:
+```bash
+cd patch
 docker compose -f docker-compose-patch.yaml up
 ```
 
@@ -578,6 +657,7 @@ docker compose -f docker-compose-patch.yaml up
 
 | Файл | Описание |
 |------|----------|
+| [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) | 🆕 Полное руководство по интеграции сервисов |
 | [`WEB_SERVICE_README.md`](WEB_SERVICE_README.md) | Подробная документация веб-сервиса |
 | [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) | Трекер статуса реализации |
 | [`plans/web_service_architecture_plan.md`](plans/web_service_architecture_plan.md) | Полный план архитектуры |

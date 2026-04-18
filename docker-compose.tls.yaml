@@ -1,0 +1,103 @@
+# =============================================================================
+# PyPI Mirror Manager - TLS Security Extension
+# =============================================================================
+# Этот файл добавляет TLS-шифрование для:
+# - Управления Docker daemon (mTLS)
+# - HTTPS доступа к веб-интерфейсу
+#
+# Использование:
+#   docker compose -f compose.yaml -f docker-compose.tls.yaml up -d
+#
+# Автоматическая генерация самоподписных сертификатов:
+#   Сервис certgen автоматически сгенерирует сертификаты если их нет
+# =============================================================================
+
+services:
+  # ===========================================================================
+  # CERTGEN - Генерация самоподписных TLS сертификатов
+  # ===========================================================================
+  # Этот сервис генерирует самоподписные сертификаты при первом запуске
+  # Запускается перед frontend для обеспечения HTTPS
+  certgen:
+    image: alpine:latest
+    container_name: bandersnatch-certgen
+    volumes:
+      - ./certs/docker-tls-files:/certs:rw
+      - ./scripts/certgen.sh:/scripts/certgen.sh:ro
+    environment:
+      - CERT_DAYS=365
+      - CERT_CN=pypi.skynas.ru
+      - CERT_ORG=PyPI Mirror Manager
+    command: sh /scripts/certgen.sh
+    networks:
+      - frontend_net
+    profiles:
+      - tls
+      - all
+
+  # ===========================================================================
+  # BACKEND - С поддержкой Docker management
+  # ===========================================================================
+  # Примечание: TLS для Docker daemon требует настройки Docker на хосте
+  # Используйте скрипты автоматической настройки:
+  #   Windows: .\scripts\setup-docker-tls.ps1 (от администратора)
+  #   Linux:   sudo ./scripts/setup-docker-tls.sh
+  #
+  # По умолчанию используется TCP подключение без TLS (порт 2375)
+  backend:
+    environment:
+      # Docker Configuration (без TLS для локальной разработки)
+      - DOCKER_HOST=tcp://host.docker.internal:2375
+      # TLS параметры (раскомментировать после настройки Docker TLS)
+      # - DOCKER_HOST=tcp://host.docker.internal:2376
+      # - DOCKER_TLS_VERIFY=1
+      # - DOCKER_TLS_CA_CERT=/etc/docker-tls/ca.pem
+      # - DOCKER_TLS_CLIENT_CERT=/etc/docker-tls/cert.pem
+      # - DOCKER_TLS_CLIENT_KEY=/etc/docker-tls/key.pem
+      # - DOCKER_TLS_HOSTNAME=${DOCKER_TLS_HOSTNAME:-localhost}
+    extra_hosts:
+      # Доступ к Docker host
+      - "host.docker.internal:host-gateway"
+    networks:
+      - frontend_net
+      - backend_net
+
+  # ===========================================================================
+  # FRONTEND - С HTTPS поддержкой
+  # ===========================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: bandersnatch-frontend
+    environment:
+      - VITE_API_URL=/api
+    ports:
+      # HTTP порт для редиректа (настраивается через .env)
+      - "${NGINX_HTTP_PORT:-80}:80"
+      # HTTPS порт (настраивается через .env)
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      # TLS сертификаты для HTTPS - Self-signed (используем директорию с файлами)
+      - ./certs/docker-tls-files:/etc/docker-tls:ro
+      # Nginx конфигурация с HTTPS поддержкой
+      - ./frontend/nginx-tls.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      certgen:
+        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
+    networks:
+      - frontend_net
+    restart: unless-stopped
+    healthcheck:
+      # Healthcheck использует HTTPS на внутреннем порту
+      test: ["CMD", "curl", "-fk", "https://localhost:443/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+# =============================================================================
+# NETWORKS (наследуются из compose.yaml)
+# =============================================================================

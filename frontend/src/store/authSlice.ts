@@ -1,8 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit'
 import { apiClient } from '../api/client'
 
-const API_URL = import.meta.env.VITE_API_URL || '/api'
-
 interface User {
   id: string
   username: string
@@ -44,7 +42,7 @@ interface TokenResponse {
 export const login = createAsyncThunk<TokenResponse, LoginCredentials>(
   'auth/login',
   async (credentials: LoginCredentials) => {
-    const response = await apiClient.post(`${API_URL}/auth/login`, credentials)
+    const response = await apiClient.post('/auth/login', credentials)
     return response.data
   }
 )
@@ -52,14 +50,14 @@ export const login = createAsyncThunk<TokenResponse, LoginCredentials>(
 export const logout = createAsyncThunk<void>(
   'auth/logout',
   async () => {
-    await apiClient.post(`${API_URL}/auth/logout`)
+    await apiClient.post('/auth/logout')
   }
 )
 
 export const getCurrentUser = createAsyncThunk<User>(
   'auth/me',
   async () => {
-    const response = await apiClient.get(`${API_URL}/auth/me`)
+    const response = await apiClient.get('/auth/me')
     return response.data
   }
 )

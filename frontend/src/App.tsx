@@ -8,6 +8,7 @@ import Config from './pages/Config'
 import Sync from './pages/Sync'
 import Packages from './pages/Packages'
 import Patches from './pages/Patches'
+import Repository from './pages/Repository'
 import { RootState } from './store'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -38,6 +39,7 @@ function App() {
         <Route path="sync" element={<Sync />} />
         <Route path="packages" element={<Packages />} />
         <Route path="patches" element={<Patches />} />
+        <Route path="repository" element={<Repository />} />
       </Route>
     </Routes>
   )

@@ -1,11 +1,16 @@
 """
-Роутер управления пакетами
+Роутер управления пакетами.
+
+Оптимизированная версия с устранением N+1 проблемы запросов.
 """
 import uuid
+import structlog
+from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.package import Package, PackageVersion
@@ -13,6 +18,7 @@ from app.models.user import User
 from app.middleware.auth import ActiveUser
 from app.schemas.package import PackageResponse, PackageVersionResponse, PackageSearchResponse
 
+logger = structlog.get_logger(__name__)
 router = APIRouter()
 
 
@@ -24,31 +30,50 @@ async def list_packages(
     search: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Список пакетов с пагинацией и поиском"""
-    query = select(Package).where(Package.is_active == True)
+    """Список пакетов с пагинацией и поиском.
+    
+    OPTIMIZATION: Использует subquery для получения количества версий
+    вместо N+1 запроса.
+    """
+    logger.debug("Listing packages", skip=skip, limit=limit, search=search, user=current_user.username)
+    
+    # OPTIMIZATION: Subquery для подсчета количества версий
+    version_count_subquery = (
+        select(PackageVersion.package_id, func.count(PackageVersion.id).label("version_count"))
+        .group_by(PackageVersion.package_id)
+        .subquery()
+    )
+    
+    # Основной запрос с subquery
+    query = (
+        select(Package, func.coalesce(version_count_subquery.c.version_count, 0).label("version_count"))
+        .where(Package.is_active == True)
+        .outerjoin(version_count_subquery, Package.id == version_count_subquery.c.package_id)
+    )
     
     if search:
         query = query.where(Package.name.ilike(f"%{search}%"))
+        logger.debug("Search filter applied", search=search)
     
     query = query.order_by(Package.name).offset(skip).limit(limit)
-    result = await db.execute(query)
-    packages = result.scalars().all()
     
-    # Получение количества версий для каждого пакета
-    response = []
-    for pkg in packages:
-        version_count = await db.execute(
-            select(func.count(PackageVersion.id)).where(PackageVersion.package_id == pkg.id)
-        )
-        count = version_count.scalar() or 0
-        
-        response.append(PackageSearchResponse(
+    logger.debug("Executing optimized package query with version count subquery")
+    result = await db.execute(query)
+    rows = result.all()
+    
+    logger.debug("Packages fetched", count=len(rows))
+    
+    response = [
+        PackageSearchResponse(
             name=pkg.name,
             description=pkg.description,
-            versions_count=count,
+            versions_count=version_count,
             last_sync=pkg.last_sync,
-        ))
+        )
+        for pkg, version_count in rows
+    ]
     
+    logger.info("Packages list returned", total=len(response), skip=skip, limit=limit)
     return response
 
 
@@ -58,27 +83,34 @@ async def get_package(
     current_user: ActiveUser,
     db: AsyncSession = Depends(get_db),
 ):
-    """Детали пакета"""
+    """Детали пакета.
+    
+    OPTIMIZATION: Использует selectinload для eager loading версий.
+    """
+    logger.debug("Getting package details", package_name=package_name, user=current_user.username)
+    
+    # OPTIMIZATION: Eager loading версий через selectinload
     result = await db.execute(
-        select(Package).where(Package.name == package_name)
+        select(Package)
+        .options(selectinload(Package.versions))
+        .where(Package.name == package_name)
     )
-    package = result.scalar_one_or_none()
+    package = result.unique().scalar_one_or_none()
     
     if package is None:
+        logger.warning("Package not found", package_name=package_name)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Package not found",
         )
     
-    # Получение версий
-    versions_result = await db.execute(
-        select(PackageVersion)
-        .where(PackageVersion.package_id == package.id)
-        .order_by(PackageVersion.created_at.desc())
-        .limit(100)
-    )
-    versions = versions_result.scalars().all()
+    logger.debug("Package found", package_id=str(package.id), name=package.name)
     
+    # Сортировка версий по дате создания (descending)
+    versions = sorted(package.versions, key=lambda v: v.created_at or datetime.min, reverse=True)[:100]
+    logger.debug("Package versions loaded", count=len(versions))
+    
+    logger.info("Package details returned", package_name=package_name, versions_count=len(versions))
     return PackageResponse(
         id=package.id,
         name=package.name,
